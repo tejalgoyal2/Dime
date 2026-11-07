@@ -68,7 +68,7 @@ The short version:
 
 ```bash
 curl -X POST https://dime.tgoyal.me/api/ingest \
-  -H "Authorization: Bearer dime_..." \
+  -H "Authorization: dime_..." \
   -d "coffee & croissant 7"
 ```
 

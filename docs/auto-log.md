@@ -15,7 +15,7 @@ Treat it like a password: anyone with it can add expenses to your account (they 
 You'll need two things in every recipe:
 
 - **URL:** `https://dime.tgoyal.me/api/ingest`
-- **Header:** `Authorization` = `Bearer dime_your_token_here` (the word Bearer, a space, then your token)
+- **Header:** name `Authorization`, value = your token, pasted exactly as Dime gave it (`dime_…`). That's it. Writing `Bearer ` in front also works, so you can't get this one wrong.
 
 ---
 
@@ -32,7 +32,7 @@ The everyday one. Say it, then say what you bought.
 3. Add **Get Contents of URL**.
    - URL: `https://dime.tgoyal.me/api/ingest`
    - Tap the arrow to show more. Method: **POST**
-   - Headers: add `Authorization` → `Bearer dime_…`
+   - Headers: add `Authorization` → your token (`dime_…`)
    - Request Body: **JSON**. Add a field: key `text`, value: the **Provided Input** variable.
 4. Done. Now: "Hey Siri, log expense" → "uber home 18". Logged.
 
@@ -57,6 +57,7 @@ If your bank texts you every purchase ("Your card was charged $14.85 at..."), Di
 2. **Message Contains**: a word your bank always uses, like `charged`, `debited` or `purchase`. Or set **Sender** to your bank.
 3. **Run Immediately**, then **New Blank Automation** → **Get Contents of URL** like above.
 4. JSON body: `text` = **Shortcut Input → Message**, and add a second field `source` = `sms`.
+5. **Test it by texting yourself** something that matches your trigger. Don't press Play in the editor: that runs the shortcut with no message, so Dime (rightly) says "no message text came through".
 
 Dime ignores OTPs, refunds, deposits and declined payments, and if the same text arrives twice it only logs it once.
 
@@ -72,7 +73,7 @@ Dime ignores OTPs, refunds, deposits and declined payments, and if the same text
    - Bank only sends app notifications? Use **Notification Received** and pick your bank's app instead.
 2. Action: **HTTP Request**.
    - Method **POST**, URL `https://dime.tgoyal.me/api/ingest`
-   - Header: `Authorization` → `Bearer dime_…`
+   - Header: `Authorization` → your token (`dime_…`)
    - Body (content type `application/json`): `{"text": "[sms_message]", "source": "sms"}`
    - For notifications: `{"text": "[notification]", "source": "notification"}`
 3. Save. Buy something. Watch it show up.
@@ -98,7 +99,7 @@ Google Assistant can open that shortcut by name too.
 Put this in your `.zshrc` or `.bashrc` and never leave the keyboard again:
 
 ```bash
-dime() { curl -s -X POST https://dime.tgoyal.me/api/ingest -H "Authorization: Bearer dime_…" -d "$*"; }
+dime() { curl -s -X POST https://dime.tgoyal.me/api/ingest -H "Authorization: dime_…" -d "$*"; }
 ```
 
 ```bash
@@ -115,7 +116,7 @@ Make a script command (`~/raycast/dime.sh`, then add the folder in Raycast → E
 # @raycast.title Log expense
 # @raycast.mode silent
 # @raycast.argument1 { "type": "text", "placeholder": "coffee 5" }
-curl -s -X POST https://dime.tgoyal.me/api/ingest -H "Authorization: Bearer dime_…" -d "$1"
+curl -s -X POST https://dime.tgoyal.me/api/ingest -H "Authorization: dime_…" -d "$1"
 ```
 
 ### Email receipts, Zapier, Make, n8n, your own script
@@ -126,13 +127,13 @@ Anything that can send a POST request works. Point it at the URL with the header
 
 ## The fine print (for nerds)
 
-**Request.** `POST /api/ingest` with `Authorization: Bearer dime_…`. Body is either plain text or JSON:
+**Request.** `POST /api/ingest` with `Authorization: dime_…` (or `Authorization: Bearer dime_…`). Body is either plain text or JSON:
 
 ```json
 { "text": "Your Visa *4417 was charged $14.85 at BLUE BOTTLE", "source": "sms", "date": "2026-10-29" }
 ```
 
-- `text` (required): the note or the alert, up to 1500 characters.
+- `text` (required): the note or the alert, up to 1500 characters. `message`, `body` and `content` work as names too.
 - `source` (optional): `api` (default), `shortcut`, `sms`, `email` or `notification`. Only `sms`, `email` and `notification` get de-duplicated, because two "coffee 5"s in a day are two coffees.
 - `date` (optional): `YYYY-MM-DD`, to log something from another day.
 
@@ -142,6 +143,7 @@ Errors come back as JSON (`{ "error", "code", "retryAfter" }`):
 
 | Status | Means |
 |---|---|
+| 400 | No `text` in the body. In Shortcuts this is what you get from pressing Play with no message |
 | 401 | Token missing, wrong, or revoked |
 | 413 | Message too long (8 KB max) |
 | 422 | Couldn't find a purchase in that |
