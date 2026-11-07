@@ -8,7 +8,7 @@ import { bearer, guardRequest, logMessage, readBody, userForToken } from "@/lib/
  * Dime (Menu → Auto-log).
  *
  *   POST /api/ingest
- *   Authorization: Bearer dime_…
+ *   Authorization: dime_…   (a leading "Bearer " is fine too)
  *   { "text": "coffee & croissant 7" }                       // a note
  *   { "text": "Your card was charged $12.50 at STARBUCKS", "source": "sms" }  // a bank alert
  *

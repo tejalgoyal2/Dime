@@ -177,8 +177,9 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
                 items={[
                   <>Open <B>Shortcuts</B> → <B>Automation</B> → <B>+</B> → <B>Message</B>.</>,
                   <>Set <B>Message Contains</B> to a word your bank uses, like <B>charged</B> or <B>debited</B> (or pick your bank as <B>Sender</B>). Choose <B>Run Immediately</B>.</>,
-                  <>Add <B>Get Contents of URL</B>. URL: the endpoint. Method <B>POST</B>. Header <B>Authorization</B>: <code>Bearer {shownToken.slice(0, 14)}…</code></>,
-                  <>Request Body <B>JSON</B>, key <B>text</B>, value <B>Shortcut Input → Message</B>. That&apos;s it. It logs quietly, no pop-ups.</>,
+                  <>Add <B>Get Contents of URL</B>. URL: the endpoint. Method <B>POST</B>. Header <B>Authorization</B> = your token, just <code>{shownToken.slice(0, 14)}…</code> pasted as is.</>,
+                  <>Request Body <B>JSON</B>, key <B>text</B>, value <B>Shortcut Input → Message</B>. Add a second key <B>source</B> = <code>sms</code> so a repeated text only logs once.</>,
+                  <>To test, text yourself something that matches. Pressing Play sends no message, so it will say &quot;no message text&quot;.</>,
                 ]}
               />
             )}
@@ -187,7 +188,7 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
                 items={[
                   <>Install <B>MacroDroid</B> (free) or Tasker.</>,
                   <>Trigger: <B>SMS Received</B> containing <B>charged</B>/<B>debited</B>. Or <B>Notification Received</B> from your bank&apos;s app.</>,
-                  <>Action: <B>HTTP Request</B>, POST to the endpoint, header <B>Authorization: Bearer …</B></>,
+                  <>Action: <B>HTTP Request</B>, POST to the endpoint, header <B>Authorization</B> = your token, pasted as is.</>,
                   <>Body: <code>{'{"text": "[sms_message]"}'}</code> (or <code>[notification]</code>), content type JSON.</>,
                 ]}
               />
@@ -198,7 +199,7 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
                   Anything that can make a web request works: Zapier, IFTTT, an email rule, a script.
                 </p>
                 <pre className="overflow-x-auto rounded-[8px] bg-sunken p-3.5 text-[12px] leading-relaxed">{`curl -X POST ${endpoint} \\
-  -H "Authorization: Bearer ${shownToken}" \\
+  -H "Authorization: ${shownToken}" \\
   -H "Content-Type: application/json" \\
   -d '{"text": "Card charged $14.85 at Blue Bottle", "source": "api"}'`}</pre>
               </div>

@@ -70,9 +70,26 @@ export async function readBody(request: NextRequest) {
   try {
     input = JSON.parse(raw);
   } catch {
-    input = { text: raw }; // a plain-text body is just the message
+    input = raw; // a plain-text body is just the message
   }
-  return bodySchema.safeParse(typeof input === "string" ? { text: input } : input);
+  const text = pickText(input);
+  return bodySchema.safeParse({ ...(input && typeof input === "object" && !Array.isArray(input) ? input : {}), text });
+}
+
+// Automation apps wrap the message in different ways: a bare string, "message"
+// instead of "text", a number, a list, or an object with the text inside.
+const TEXT_KEYS = ["text", "message", "body", "content", "sms"];
+function pickText(v: unknown, depth = 0): string | undefined {
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return String(v);
+  if (Array.isArray(v)) return v.map((x) => pickText(x, depth + 1)).filter(Boolean).join("\n") || undefined;
+  if (v && typeof v === "object" && depth < 3) {
+    for (const k of TEXT_KEYS) {
+      const t = pickText((v as Record<string, unknown>)[k], depth + 1);
+      if (t) return t;
+    }
+  }
+  return undefined;
 }
 
 /** Cheap checks that run before anything touches the database or the AI. */
@@ -104,7 +121,16 @@ const done = (status: "logged" | "duplicate" | "ignored") =>
   new NextResponse(null, { status: 204, headers: { "X-Dime-Status": status } });
 
 export async function logMessage(userId: string, bucket: string, body: NonNullable<Awaited<ReturnType<typeof readBody>>>) {
-  if (!body.success) return apiError('Send { "text": "…" }, e.g. { "text": "coffee 5" }', "VALIDATION_FAILED", 400);
+  if (!body.success) {
+    const noText = body.error.issues.some((i) => i.path[0] === "text");
+    return apiError(
+      noText
+        ? 'No message text came through. Send { "text": "coffee 5" }. (Pressing Play in Shortcuts sends no message: text yourself something that matches your automation to test.)'
+        : 'Send { "text": "…" }, e.g. { "text": "coffee 5" }',
+      "VALIDATION_FAILED",
+      400,
+    );
+  }
 
   const perToken = await checkRateLimit(`token:${bucket}`, "api-token");
   if (!perToken.allowed) return apiError("Too many requests for this token. Slow down.", "RATE_LIMITED", 429, perToken.retryAfter);
@@ -164,7 +190,6 @@ export async function logMessage(userId: string, bucket: string, body: NonNullab
   return done("logged");
 }
 
-export const bearer = (request: NextRequest) => {
-  const auth = request.headers.get("authorization") ?? "";
-  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-};
+// The token, with or without a leading "Bearer " (people paste it either way).
+export const bearer = (request: NextRequest) =>
+  (request.headers.get("authorization") ?? "").replace(/^\s*bearer\s+/i, "").replace(/^["']|["']$/g, "").trim();
