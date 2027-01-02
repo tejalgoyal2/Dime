@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     if (!(await sameSecret(body.data.code, inviteCode))) return apiError("Invalid invite code", "UNAUTHORIZED", 403);
 
     const email = emailForName(body.data.name);
-    if (!/^[^@\s]+@spendlog\.app$/.test(email)) return apiError("Pick a different name?", "VALIDATION_FAILED", 400);
+    if (!/^[^@\s]+@dime\.tgoyal\.me$/.test(email)) return apiError("Pick a different name?", "VALIDATION_FAILED", 400);
 
     const { error } = await admin.auth.admin.createUser({
       email,

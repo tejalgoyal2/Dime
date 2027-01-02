@@ -143,7 +143,7 @@ npm run dev
 
 You'll need a [Supabase](https://supabase.com) project, a [Gemini API key](https://aistudio.google.com/apikey) (a [Groq key](https://console.groq.com/keys) is an optional backup) and an [Upstash Redis](https://upstash.com) database. All free tiers.
 
-Then, once, in the Supabase SQL editor: run `supabase/keepalive.sql`, `supabase/migrations/001_expenses.sql` and `supabase/migrations/002_dashboard_autolog.sql`.
+Then, once, in the Supabase SQL editor: run `supabase/keepalive.sql`, `supabase/migrations/001_expenses.sql` and `supabase/migrations/002_dashboard_autolog.sql`. (`003_login_domain.sql` is only for accounts made before January 2027.)
 
 **Then turn off Authentication → Sign In / Providers → Allow new users to sign up.** This is required, not optional: Dime makes accounts itself, after the invite check, and that keeps working with it off.
 
