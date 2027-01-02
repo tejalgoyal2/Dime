@@ -51,7 +51,8 @@ There's no email and no phone. A name maps to a placeholder address for Supabase
 ## Running it in production
 
 - **Deploys:** every push to `main` runs lint and tests, deploys to Cloudflare Workers, then checks the login page and the API answer (`.github/workflows/deploy.yml`).
-- **Keeping Supabase awake:** `.github/workflows/supabase-keepalive.yml` has one daily slot that always runs and four that flip a coin, about three a day. Each writes a row, reads it back and sends a made-up token through the live app, so a failure email also means something is down. It re-enables itself so GitHub doesn't switch it off.
+- **Keeping Supabase awake:** `.github/workflows/supabase-keepalive.yml` calls `POST /api/keepalive` once or twice a day, at wandering times. The app writes a row and reads it back, so GitHub holds no database key and a failure email also means something is down. The workflow re-enables itself so GitHub doesn't switch it off.
+- **Backups:** the free plan keeps none, so the first ping each week copies every expense and saved layout into a private Cloudflare KV namespace (`lib/backup.ts`). Copies expire after 30 days, and deleting an account removes them. To restore, download the latest `backup:` entry from Workers KV → `dime-backups` in the Cloudflare dashboard.
 - **Logs:** Workers logs are on (Cloudflare → Workers & Pages → dime → Logs).
 - **Long histories:** Supabase returns at most 1,000 rows per request, so lists and exports ask page by page (`lib/supabase/all-rows.ts`).
 - **Secrets** are Cloudflare Worker secrets. The two `NEXT_PUBLIC_` values are also GitHub secrets, because the build needs them. Supabase keys are the new kind: publishable (`sb_publishable_`) in the browser, secret (`sb_secret_`) on the server.

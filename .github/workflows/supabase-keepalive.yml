@@ -1,19 +1,15 @@
 name: Supabase keep-alive
 
 # Free Supabase projects pause after a week with too little database activity.
-# One ping every 3 days proved too little (Supabase sent the warning email);
-# their guidance is "a few requests a day". So: one slot that always pings and
-# four that flip a coin, about three pings a day at times that wander.
-#
-# Needs supabase/keepalive.sql run once, and two repo secrets:
-# NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Either a new secret
-# key (sb_secret_…) or the legacy service_role JWT works: new keys go only in
-# the apikey header.
+# So this asks Dime to note the time once or twice a day, at times that wander:
+# one slot always runs, the other half the time. Dime writes the row with its
+# own key, so GitHub holds no database secret. The same call takes the weekly
+# backup. A failure email means the app or its database is down.
 
 on:
   schedule:
-    - cron: "43 11 * * *" # always pings
-    - cron: "11 2,7,16,21 * * *" # each pings half the time
+    - cron: "43 11 * * *" # always
+    - cron: "11 23 * * *" # half the time
   workflow_dispatch:
 
 permissions:
@@ -23,9 +19,6 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
     steps:
       - name: Decide whether this slot pings
@@ -33,7 +26,7 @@ jobs:
         env:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ "$SCHEDULE" = "11 2,7,16,21 * * *" ] && [ $((RANDOM % 2)) -eq 0 ]; then
+          if [ "$SCHEDULE" = "11 23 * * *" ] && [ $((RANDOM % 2)) -eq 0 ]; then
             echo "Sitting this one out."
             echo "ping=false" >> "$GITHUB_OUTPUT"
           else
@@ -42,40 +35,16 @@ jobs:
             echo "ping=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Write a row, read it back, tidy up
+      - name: Ping Dime, which writes to the database
         if: steps.slot.outputs.ping == 'true'
         run: |
-          set -euo pipefail
-          auth=()
-          case "$SUPABASE_KEY" in eyJ*) auth=(-H "Authorization: Bearer $SUPABASE_KEY") ;; esac
-          call() {
-            status=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 --retry-delay 10 \
-              -H "apikey: $SUPABASE_KEY" "${auth[@]}" "$@")
-            if [ "$status" -ge 300 ]; then
-              cat /tmp/out
-              echo "::error::Supabase responded $status"
-              exit 1
-            fi
-          }
-          table="$SUPABASE_URL/rest/v1/keepalive"
-          call -X POST "$table" -H "Content-Type: application/json" -H "Prefer: return=minimal" -d '{"source":"github-actions"}'
-          call "$table?select=pinged_at&order=pinged_at.desc&limit=1"
-          echo "Read back: $(cat /tmp/out)"
-          call -X DELETE "$table?pinged_at=lt.$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)"
-
-      # A made-up token takes the same road a phone does: rate limiter (Redis),
-      # token lookup (Supabase), then 401. A 500 means one of them is down.
-      - name: Ask the app itself
-        if: steps.slot.outputs.ping == 'true'
-        run: |
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 \
-            -X POST https://dime.tgoyal.me/api/ingest \
-            -H "Authorization: dime_$(printf 'x%.0s' $(seq 43))" -d 'ping')
-          if [ "$status" != "401" ]; then
-            echo "::error::Dime answered $status (expected 401)"
+          status=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 --retry-delay 10 \
+            -X POST https://dime.tgoyal.me/api/keepalive)
+          cat /tmp/out; echo
+          if [ "$status" != "200" ] || grep -q '"backup":"failed"' /tmp/out; then
+            echo "::error::Keep-alive or backup failed (HTTP $status)"
             exit 1
           fi
-          echo "Dime, its database and its rate limiter answered"
 
       # GitHub disables scheduled workflows after 60 days with no repo
       # activity. Re-enabling resets that clock, so this keeps itself alive too.

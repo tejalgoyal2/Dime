@@ -91,7 +91,7 @@ That's the whole API. Plain text or `{"text": "..."}` both work. Bank alerts wor
 
 The browser never writes to the database. Everything goes through API routes that check who you are, validate the input, and rate-limit you.
 
-**Routes:** `/api/expenses`, `/api/parse`, `/api/receipt`, `/api/insights`, `/api/roast`, `/api/advice`, `/api/analyze-subs`, `/api/signup`, `/api/ingest`, `/api/quick-add`, `/api/activity`, `/api/tokens`, `/api/preferences`, `/api/profile`, `/api/account`, `/api/export`
+**Routes:** `/api/expenses`, `/api/parse`, `/api/receipt`, `/api/insights`, `/api/roast`, `/api/advice`, `/api/analyze-subs`, `/api/signup`, `/api/ingest`, `/api/quick-add`, `/api/keepalive`, `/api/activity`, `/api/tokens`, `/api/preferences`, `/api/profile`, `/api/account`, `/api/export`
 
 ```
 app/
@@ -155,7 +155,7 @@ npm run build:cf   # Cloudflare build
 npm run preview    # run the Cloudflare build locally
 ```
 
-Pushing to `main` runs lint and tests, deploys to Cloudflare, then checks the live site answers. A second workflow pings Supabase about three times a day, at wandering times, so the free project doesn't fall asleep. Supabase only guarantees that on a paid plan.
+Pushing to `main` runs lint and tests, deploys to Cloudflare, then checks the live site answers. A second workflow pings the database through the app once or twice a day, at wandering times, so the free project doesn't fall asleep (Supabase only guarantees that on a paid plan). The same ping takes a weekly backup.
 
 **Two Cloudflare Workers lessons that cost me hours:**
 

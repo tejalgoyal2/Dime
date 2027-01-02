@@ -7,14 +7,15 @@ const PUBLIC_PATHS = [
   "/api/quick-add",
   "/api/signup",
   "/api/ingest", // token-authenticated
+  "/api/keepalive", // safe for anyone to call, see the route
 ];
 
-// Token-authenticated endpoints skip the session lookup entirely.
-const TOKEN_PATHS = ["/api/ingest", "/api/quick-add"];
+// Endpoints called by machines skip the session lookup entirely.
+const MACHINE_PATHS = ["/api/ingest", "/api/quick-add", "/api/keepalive"];
 
 export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (TOKEN_PATHS.includes(path)) return NextResponse.next();
+  if (MACHINE_PATHS.includes(path)) return NextResponse.next();
 
   // API routes verify the session themselves (every one calls getUser), so
   // skip the extra round trip to Supabase here: just turn away requests that

@@ -1,6 +1,6 @@
--- Keep-alive table for the GitHub Action in .github/workflows/supabase-keepalive.yml.
--- Free-tier Supabase projects pause after ~7 days without activity; the action
--- writes a row here every few days so the project always looks active.
+-- The table the keep-alive writes to (POST /api/keepalive, called by the GitHub
+-- Action in .github/workflows/supabase-keepalive.yml). Free-tier Supabase
+-- projects pause after about a week without activity.
 -- Run once in the Supabase SQL editor.
 
 create table if not exists public.keepalive (
@@ -9,6 +9,6 @@ create table if not exists public.keepalive (
   source text not null default 'github-actions'
 );
 
--- RLS on with no policies: only the service_role key (used by the action) can
--- read or write. The anon key used by the app gets nothing.
+-- RLS on with no policies: only the server's secret key can read or write.
+-- The public key used by the browser gets nothing.
 alter table public.keepalive enable row level security;

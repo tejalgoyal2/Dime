@@ -6,6 +6,8 @@
   "preview_urls": false,
   // Errors and warnings are kept for a few days (Workers & Pages → dime → Logs).
   "observability": { "enabled": true },
+  // Weekly copies of the data (lib/backup.ts).
+  "kv_namespaces": [{ "binding": "BACKUPS", "id": "8a4a9b58635e436db3d29a2421d09cc4" }],
   "compatibility_date": "2026-10-15",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "assets": {
