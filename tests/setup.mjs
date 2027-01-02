@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 
 const root = new URL("../", import.meta.url);
 const fakes = new URL("./fakes.mjs", import.meta.url).href;
-const FAKED = new Set(["@/lib/supabase/admin", "@/lib/rate-limit", "@/lib/ai", "@opennextjs/cloudflare"]);
+const FAKED = new Set(["@/lib/supabase/admin", "@/lib/rate-limit", "@/lib/ai", "@/lib/rates", "@opennextjs/cloudflare"]);
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

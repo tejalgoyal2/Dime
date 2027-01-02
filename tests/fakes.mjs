@@ -11,7 +11,8 @@ export function reset(answer) {
 }
 
 // --- AI
-export const S = { obj: () => ({}), nullable: () => ({}), str: {}, num: {}, bool: {} };
+export const S = { obj: () => ({}), arr: () => ({}), nullable: () => ({}), str: {}, num: {}, bool: {} };
+export const ratesLine = async () => "One unit in Canadian dollars: USD 1.44.";
 export async function ask({ prompt }) {
   world.prompts.push(prompt);
   return world.answer;
@@ -55,12 +56,12 @@ export function createAdminClient() {
         limit: () => query,
         maybeSingle: async () => ({ data: matches()[0] ?? null }),
         then: (done) => done({ data: matches() }),
-        insert: async (row) => {
+        insert: async (rows) => {
           // the unique index on (user_id, source_ref)
-          if (row.source_ref && world.rows.some((r) => r.user_id === row.user_id && r.source_ref === row.source_ref)) {
-            return { error: { code: "23505" } };
-          }
-          world.rows.push({ ...row, created_at: new Date().toISOString() });
+          const taken = (row) => row.source_ref && world.rows.some((r) => r.user_id === row.user_id && r.source_ref === row.source_ref);
+          const list = [rows].flat();
+          if (list.some(taken)) return { error: { code: "23505" } };
+          world.rows.push(...list.map((row) => ({ ...row, created_at: new Date().toISOString() })));
           return { error: null };
         },
       };

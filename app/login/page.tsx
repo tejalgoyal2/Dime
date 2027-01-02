@@ -137,14 +137,16 @@ export default function LoginPage() {
     say(
       mode === "in"
         ? [...vibe, "now the secret. i'm not looking 🙈"]
-        : [...vibe, "pick a secret, 6+ characters. fr tho, if you forget it i genuinely can't help. everything has its settlements."],
+        : [...vibe, "pick a secret, 8+ characters. fr tho, if you forget it i genuinely can't help. everything has its settlements."],
       "secret"
     );
   }
 
   function submitSecret() {
-    if (secret.length < 6) {
-      say(["bit short, no? 6 characters at least."], "secret");
+    // Longer for new accounts; anyone who already has a shorter one still gets in.
+    const shortest = mode === "new" ? 8 : 6;
+    if (secret.length < shortest) {
+      say([`bit short, no? ${shortest} characters at least.`], "secret");
       return;
     }
     you("•".repeat(Math.min(secret.length, 12)));
@@ -235,7 +237,7 @@ export default function LoginPage() {
       say(
         next === "in"
           ? [`${handle}! my bad. now the secret, i'm not looking 🙈`]
-          : [`${handle}, love that.`, "pick a secret, 6+ characters. fr tho, if you forget it i genuinely can't help. everything has its settlements."],
+          : [`${handle}, love that.`, "pick a secret, 8+ characters. fr tho, if you forget it i genuinely can't help. everything has its settlements."],
         "secret"
       );
     }

@@ -37,7 +37,7 @@ export async function learnFromHistory<T extends Sorted>(db: SupabaseClient, use
 /** The categories every prompt picks from, so charts don't split "Food" and "Dining". */
 export const CATEGORIES = ["Food", "Groceries", "Transport", "Shopping", "Subscriptions", "Bills", "Housing", "Health", "Personal Care", "Entertainment", "Travel", "Education", "Gifts", "Other"] as const;
 
-export const CURRENCY_RULE = `Amounts are Canadian dollars. If they name another currency, convert (1 USD = 1.4, 1 EUR = 1.5, 1 GBP = 1.75, 1 INR = 0.016 CAD) and keep the original in the name, like "Netflix (15.49 USD)".`;
+export const CURRENCY_RULE = `Amounts are Canadian dollars. If they name another currency, convert it with the exchange rates given with the message and keep the original in the name, like "Netflix (15.49 USD)".`;
 
 /**
  * Did the amount come from what they typed? Models sometimes "know" a price.

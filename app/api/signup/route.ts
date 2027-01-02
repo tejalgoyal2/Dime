@@ -20,7 +20,7 @@ const bodySchema = z.object({
     .max(32)
     .regex(/^[\p{L}\p{N} ._-]+$/u)
     .regex(/[\p{L}\p{N}]/u), // at least one letter or digit (".", "-" alone isn't a name)
-  secret: z.string().min(6).max(72),
+  secret: z.string().min(8).max(72),
   code: z.string().trim().min(1).max(100),
 });
 

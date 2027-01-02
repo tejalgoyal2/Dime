@@ -8,6 +8,7 @@ import { PARSE_SCHEMA, PARSE_SYSTEM, parseContext, RECEIPT_SYSTEM, type ParseAns
 import { amountWasTyped, CATEGORIES, learnFromHistory } from "@/lib/life-lego";
 import { createExpenseSchema } from "@/lib/schemas/expense";
 import { ISO_DATE, LOCAL_DATE_HEADER } from "@/lib/dates";
+import { ratesLine } from "@/lib/rates";
 
 // The shared pipeline behind /api/parse (what you typed) and /api/receipt
 // (a photo): checks, a line about your week, the AI, cleanup, Life/Lego
@@ -43,8 +44,9 @@ export async function logWithAi(request: NextRequest, input: LogInput, save: boo
   const when = `${format(parseISO(today), "EEEE, yyyy-MM-dd")}${Number.isInteger(hour) && hour >= 0 && hour < 24 ? `, ${hour % 12 || 12}${hour < 12 ? "am" : "pm"}` : ""}`;
 
   // The AI budget and the facts for the joke, together.
-  const [budget, recent] = await Promise.all([
+  const [budget, rates, recent] = await Promise.all([
     checkAiBudget(user.id),
+    ratesLine(),
     supabase
       .from("expenses")
       .select("item_name, amount, date")
@@ -54,7 +56,7 @@ export async function logWithAi(request: NextRequest, input: LogInput, save: boo
   ]);
   mark("checks", t0);
   if (!budget.allowed) return apiError("That's enough AI for today. It resets tomorrow.", "RATE_LIMITED", 429, budget.retryAfter);
-  const facts = `Now: ${when}. ${parseContext(recent.data ?? [], today, Number(user.user_metadata?.budget) || null)}`;
+  const facts = `Now: ${when}. ${rates} ${parseContext(recent.data ?? [], today, Number(user.user_metadata?.budget) || null)}`;
 
   const tAi = Date.now();
   let provider = "";

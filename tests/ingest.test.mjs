@@ -6,7 +6,9 @@ import { world, reset } from "./fakes.mjs";
 process.env.GEMINI_API_KEY = "test";
 const { logMessage, readBody } = await import("@/lib/ingest");
 
-const coffee = { is_purchase: true, name: "Tim Hortons", amount: 4.5, category: "Food", type: "Want", emoji: "☕" };
+const item = (name, amount) => ({ name, amount, category: "Food", type: "Want", emoji: "☕" });
+const bought = (...items) => ({ is_purchase: true, items });
+const coffee = bought(item("Tim Hortons", 4.5));
 const ALERT = "RBC: $4.50 purchase on your card ending 4417 at TIM HORTONS";
 
 async function send(payload, options) {
@@ -29,7 +31,7 @@ test("the same alert twice in a moment logs once; the same words later are a new
 });
 
 test("a four-figure amount with a comma is logged", async () => {
-  reset({ ...coffee, name: "Best Buy", amount: 2150.75 });
+  reset(bought(item("Best Buy", 2150.75)));
   assert.equal((await send({ text: "Purchase of $2,150.75 at BEST BUY", source: "notification" })).outcome, "logged");
 });
 
@@ -61,4 +63,17 @@ test("an empty message is refused and shows up in the activity list", async () =
   reset(coffee);
   assert.equal((await send({ text: "" })).status, 400);
   assert.equal(world.activity[0].outcome, "failed");
+});
+
+test("a typed note with two purchases logs both", async () => {
+  reset(bought(item("Coffee", 5), item("Bagel", 3)));
+  const res = await send({ text: "coffee 5, bagel 3", source: "shortcut" }, { reply: true });
+  assert.equal(res.text, "Logged Coffee, $5.00 + Bagel, $3.00");
+  assert.equal(world.rows.length, 2);
+});
+
+test("a bank alert is one purchase, even if the AI lists more", async () => {
+  reset(bought(item("Tim Hortons", 4.5), item("Card", 4417)));
+  await send({ text: ALERT, source: "sms" });
+  assert.equal(world.rows.length, 1);
 });
