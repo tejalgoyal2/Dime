@@ -45,31 +45,30 @@ The everyday one. Say it, then say what you bought.
 
 Bonus: add it to your Home Screen or Action button for one-tap logging.
 
-### See what happened, every time
+### 2 and 3. Your bank's alerts (texts or app notifications)
 
-For the automations below, add `?reply=1` to the end of the URL and add a **Show Notification** action after it with **Contents of URL** as the text. Your phone then tells you "Logged Starbucks, $6.45" or "Not logged: …". Take the notification out once you trust it.
+The same steps as Dime's **Auto-log** screen, which has copy buttons for the three things you paste.
 
-### 2. Bank app notifications (iOS 27)
+1. In Dime: avatar → **Auto-log** → **Create a token**. Copy it.
+2. In **Shortcuts**: **+** → **Edit** → **Automation**.
+   - **Texts:** choose **Message**. In **Message Contains**, type one word that is in every purchase text from your bank (check a few: card, debit and online purchases can be worded differently). Leave **Sender** empty, since bank short codes can't be picked there.
+   - **App notifications (iOS 27):** choose **Notification** and pick your bank's app. Then add a **Text** action holding the notification's **Title** and **Body**.
+3. Add **Replace Text**. This takes account and card numbers out before anything leaves your phone. **Find Text:**
 
-For banks that alert you with app notifications (RBC and friends) instead of texts.
+   ```
+   (?:[*•]+|\b[xX]{2,})[ -]?\d+|(?<![$\d.,])(?<!\$ )\d{3,}(?!\d|[.,]\d)
+   ```
 
-1. In your bank's app, make sure purchase alerts are switched on as **push notifications**.
-2. New shortcut → **Edit** → **Automation** → **Notification**. Pick your bank's app. If it notifies you about other things too, filter on a word like `purchase`.
-3. Add **Get Contents of URL**, set up as above (POST, the `Authorization` header, JSON body).
-4. JSON body: `text` = the **Notification** variable's **Title**, a space, then its **Body**. Add a second field `source` = `notification`.
-5. Turn on **Allow Running When Locked**, then test with a small real purchase while the phone is locked. Apple's guide doesn't yet list notifications among the automations that can always run on their own, so see it work once.
+   Leave **Replacement Text** empty. Search **Shortcut Input** (texts) or **Text** (notifications). Tap the arrow and turn on **Regular Expression**.
+4. Add **Get Contents of URL**: `https://dime.tgoyal.me/api/ingest?reply=1`. Tap the arrow.
+   - **Method:** POST
+   - **Headers:** `Authorization` → your token
+   - **Request Body:** JSON, with two Text fields: `text` = **Updated Text**, and `source` = `sms` or `notification`.
+5. Add **Show Notification** with **Contents of URL**.
+6. Tap **ⓘ** → **Privacy** → turn on **Allow Running When Locked**. Tap **Done**.
+7. **Test it.** Texts: text yourself your word and a price, like `RBC $1.23 purchase at TEST`. Notifications: buy something small with your phone locked. You should get "Logged …".
 
-This needs iOS 27. If your bank app is locked behind Face ID (the iOS app lock), its notifications aren't passed to Shortcuts.
-
-### 3. Forward your bank's texts
-
-If your bank texts you every purchase ("Your card was charged $14.85 at..."), Dime can read those.
-
-1. New shortcut → **Edit** → **Automation** → **Message**.
-2. **Message Contains**: a word that is in **every** purchase text your bank sends. Check a few real ones first: banks word card, debit and online purchases differently. Leave **Sender** empty, since bank short codes can't be picked there. If there's no one common word, make one automation per word.
-3. Add **Get Contents of URL** like above.
-4. JSON body: `text` = **Shortcut Input → Message**, and add a second field `source` = `sms`.
-5. **Test it by texting yourself** something that matches your trigger. Don't press Play in the editor: that runs the shortcut with no message, so Dime (rightly) says "no message text came through".
+Don't press Play in the editor: that runs the shortcut with no message, so Dime says "no message text came through". If your bank app is locked behind Face ID, its notifications aren't passed to Shortcuts. Apple's guide doesn't yet list notifications among the automations that can always run on their own, so see yours work once.
 
 ### 4. Tap to pay, logged automatically (Apple Pay)
 
@@ -172,6 +171,7 @@ Anything that can send a POST request works. Point it at the URL with the header
 ```
 
 - `text` (required): the note or the alert. Only the first 1500 characters are read. `message`, `body` and `content` work as names too.
+- A typed note can hold several purchases (`coffee 5, bagel 3` logs both). A bank alert is always one.
 - `source` (optional): `api` (default), `shortcut`, `sms`, `email` or `notification`. Only `sms`, `email` and `notification` get de-duplicated (the same words within 10 minutes), because two "coffee 5"s in a day are two coffees.
 - `date` (optional): `YYYY-MM-DD`, to log something from another day.
 
@@ -190,7 +190,7 @@ Errors come back as JSON (`{ "error", "code", "retryAfter" }`):
 
 **Limits**, so nobody can run up the bill: 30 requests a minute per IP, 12 a minute per token, and 300 AI reads per person per day (shared with the app).
 
-**Privacy.** Dime blanks card, account and reference numbers in alerts, then sends the text to Google's Gemini (or Groq, if Gemini is busy) to work out the item and price. A message with no number in it is never sent. On Gemini's free tier, Google may use what's sent to improve its products and reviewers may read it. Dime keeps a fingerprint of each logged alert to spot repeats, and for 7 days the first line of what arrived (codes and long numbers blanked) for the activity list. It doesn't keep the full message.
+**Privacy.** The Replace Text step above removes account and card numbers on your phone. Dime blanks any it still finds in alerts, then sends the text to Google's Gemini (or Groq, if Gemini is busy) to work out the item and price. A message with no number in it is never sent. On Gemini's free tier, Google may use what's sent to improve its products and reviewers may read it. Dime keeps a fingerprint of each logged alert to spot repeats, and for 7 days the first line of what arrived (codes and long numbers blanked) for the activity list. It doesn't keep the full message.
 
 **Sorting.** If you've flipped something to Life or Lego before, auto-logged expenses with the same name follow your call.
 

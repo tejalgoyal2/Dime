@@ -26,3 +26,12 @@ test("card and reference numbers are blanked, money isn't", () => {
   assert.equal(preview("your code is 482913"), "your code is ••••••");
   assert.equal(preview("charged $1,234.56, coffee 5"), "charged $1,234.56, coffee 5");
 });
+
+test("the iPhone Replace Text rule removes numbers but keeps amounts", async () => {
+  const { PHONE_STRIP } = await import("@/lib/alerts");
+  const strip = (text) => text.replace(new RegExp(PHONE_STRIP, "g"), "");
+  assert.equal(strip("$12.50 at STARBUCKS on card ****4417."), "$12.50 at STARBUCKS on card .");
+  assert.equal(strip("$1,234.56 from account 12345-6789012"), "$1,234.56 from account -");
+  assert.equal(strip("XXXX-4417 charged $2150, A/C 1234***567"), " charged $2150, A/C ");
+  assert.equal(strip("45.00 CAD from acct **12, $ 700 and $1500.00"), "45.00 CAD from acct , $ 700 and $1500.00");
+});

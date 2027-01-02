@@ -16,6 +16,13 @@ export const repeatRef = (hash: string, now: number) => `${hash}:${Math.floor(no
 const MONEY = String.raw`\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d[\d,]*\.\d{2}\b|\b\d[\d,]*\s?(?:CAD|USD|\$)`;
 
 /**
+ * The pattern for Replace Text in the iPhone shortcut, so account and card
+ * numbers never leave the phone. Removes masked numbers and any other run of
+ * three or more digits that isn't money ($12, $1,234.56, 45.00).
+ */
+export const PHONE_STRIP = String.raw`(?:[*•]+|\b[xX]{2,})[ -]?\d+|(?<![$\d.,])(?<!\$ )\d{3,}(?!\d|[.,]\d)`;
+
+/**
  * Card, account and reference numbers, blanked before a bank alert goes to the
  * AI. It needs the merchant and the amount, never your card.
  */

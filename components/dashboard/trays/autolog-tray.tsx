@@ -10,6 +10,7 @@ import { useToast } from "@/components/providers/toast-provider";
 import { Tray } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
 import type { AutologEvent } from "@/lib/activity";
+import { PHONE_STRIP } from "@/lib/alerts";
 
 type Token = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null };
 type Platform = "iphone" | "android" | "other";
@@ -24,11 +25,11 @@ const OUTCOME: Record<AutologEvent["outcome"], { label: string; dot: string }> =
 
 const SAMPLE = "RBC: Your Visa card ending 4417 was charged $14.85 at BLUE BOTTLE COFFEE TORONTO on Oct 25.";
 
-function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+function CopyField({ label, value, secret }: { label?: string; value: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div>
-      <p className="mb-1 px-1 text-[12px] font-medium text-ink-3">{label}</p>
+      {label && <p className="mb-1 px-1 text-[12px] font-medium text-ink-3">{label}</p>}
       <button
         onClick={async () => {
           await navigator.clipboard.writeText(value);
@@ -54,7 +55,7 @@ function Steps({ items }: { items: React.ReactNode[] }) {
       {items.map((s, i) => (
         <li key={i} className="flex gap-3 text-[14px] leading-snug">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[12px] font-semibold text-paper">{i + 1}</span>
-          <span className="pt-0.5 text-ink-2">{s}</span>
+          <div className="min-w-0 flex-1 space-y-2 pt-0.5 text-ink-2">{s}</div>
         </li>
       ))}
     </ol>
@@ -180,13 +181,72 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
   }
 
   const shownToken = fresh ?? "dime_••••••••••••";
+  const texts = alerts === "texts";
+
+  const tokenBlock = fresh ? (
+    <div className="space-y-2">
+      <CopyField label="Your token (shown once, copy it now)" value={fresh} secret />
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={sendTest}>
+          Send a test alert
+        </Button>
+        {test && <span className="text-[13px] text-ink-2">{test}</span>}
+      </div>
+    </div>
+  ) : (
+    <Button onClick={create} disabled={busy} className="w-full" size="lg">
+      <Zap size={15} fill="currentColor" /> Create a token
+    </Button>
+  );
+
+  // Every button is named as Shortcuts names it, in the order you meet them.
+  const iphoneSteps = [
+    <>
+      <p>Make your token.</p>
+      {tokenBlock}
+    </>,
+    texts ? (
+      <>Open <B>Shortcuts</B> → <B>+</B> → <B>Edit</B> → <B>Automation</B> → <B>Message</B>.</>
+    ) : (
+      <>Open <B>Shortcuts</B> → <B>+</B> → <B>Edit</B> → <B>Automation</B> → <B>Notification</B>, and pick your bank&apos;s app.</>
+    ),
+    texts ? (
+      <>In <B>Message Contains</B>, type one word that is in every purchase text from your bank. Leave <B>Sender</B> empty.</>
+    ) : (
+      <>Add the action <B>Text</B>. Put the notification&apos;s <B>Title</B> and <B>Body</B> in it.</>
+    ),
+    <>
+      <p>Add the action <B>Replace Text</B>. This removes account and card numbers before anything leaves your phone. Paste this into <B>Find Text</B>:</p>
+      <CopyField value={PHONE_STRIP} />
+      <p>
+        Leave <B>Replacement Text</B> empty. For the text to search, choose <B>{texts ? "Shortcut Input" : "Text"}</B>. Tap the arrow and turn on <B>Regular Expression</B>.
+      </p>
+    </>,
+    <>
+      <p>Add <B>Get Contents of URL</B> and paste this URL:</p>
+      <CopyField value={`${endpoint}?reply=1`} />
+      <p>Tap the arrow and set <B>Method</B> to <B>POST</B>.</p>
+    </>,
+    <>Under <B>Headers</B>, add <code>Authorization</code> and paste your token next to it.</>,
+    <>
+      Set <B>Request Body</B> to <B>JSON</B>. Add two Text fields: <code>text</code> = <B>Updated Text</B>, and <code>source</code> = <code>{texts ? "sms" : "notification"}</code>.
+    </>,
+    <>Add <B>Show Notification</B> and set it to <B>Contents of URL</B>.</>,
+    <>Tap <B>ⓘ</B> → <B>Privacy</B> → turn on <B>Allow Running When Locked</B>. Tap <B>Done</B>.</>,
+    texts ? (
+      <>
+        Test: text yourself your word and a price, like <code>RBC $1.23 purchase at TEST</code>. You should get “Logged …”. Then delete that expense.
+      </>
+    ) : (
+      <>Test: buy something small with your phone locked. You should get “Logged …”.</>
+    ),
+  ];
 
   return (
     <Tray open={open} onClose={onClose} title="Auto-log" icon={<Zap size={18} />}>
       <div className="space-y-5">
         <p className="text-[15px] leading-snug text-ink-2">
-          Your bank already tells you about every purchase, by text or app notification. Send those here and they log
-          themselves. Dime ignores OTPs, refunds and deposits, and logs a twice-sent alert once.
+          Your phone passes each bank alert to Dime and it logs itself. OTPs, refunds and deposits are skipped.
         </p>
 
         {unavailable ? (
@@ -211,25 +271,6 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
               {...pills}
             />
 
-            <div className="space-y-3">
-              <CopyField label="Endpoint" value={endpoint} />
-              {fresh ? (
-                <>
-                  <CopyField label="Your token (shown once, copy it now)" value={fresh} secret />
-                  <div className="flex items-center gap-2">
-                    <Button size="sm" variant="secondary" onClick={sendTest}>
-                      Send a test alert
-                    </Button>
-                    {test && <span className="text-[13px] text-ink-2">{test}</span>}
-                  </div>
-                </>
-              ) : (
-                <Button onClick={create} disabled={busy} className="w-full" size="lg">
-                  <Zap size={15} fill="currentColor" /> Create a token
-                </Button>
-              )}
-            </div>
-
             {platform === "iphone" && (
               <div className="space-y-3">
                 <Pills
@@ -242,27 +283,16 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
                   ]}
                   {...pills}
                 />
-                <Steps
-                  items={[
-                    <>Open <B>Shortcuts</B>, make a new shortcut, tap <B>Edit</B>, then <B>Automation</B>. (Before iOS 27: the <B>Automation</B> tab, then <B>+</B>.)</>,
-                    alerts === "texts" ? (
-                      <>Choose <B>Message</B>. Set <B>Message Contains</B> to a word every one of your bank&apos;s texts uses. Leave Sender empty: short codes can&apos;t be picked there.</>
-                    ) : (
-                      <>Choose <B>Notification</B> (needs iOS 27) and pick your bank&apos;s app. Filter on a word like <B>purchase</B> if it sends other things too.</>
-                    ),
-                    <>Add <B>Get Contents of URL</B>. URL: the endpoint, with <code className="whitespace-nowrap">?reply=1</code> on the end. Method <B>POST</B>. Header <B>Authorization</B> = your token, <code>{shownToken.slice(0, 14)}…</code> pasted as is.</>,
-                    alerts === "texts" ? (
-                      <>Request Body <B>JSON</B>: key <B>text</B> = <B>Shortcut Input → Message</B>, key <B>source</B> = <code>sms</code>.</>
-                    ) : (
-                      <>Request Body <B>JSON</B>: key <B>text</B> = the <B>Notification</B>&apos;s <B>Title</B> and <B>Body</B>, key <B>source</B> = <code>notification</code>.</>
-                    ),
-                    <>Add <B>Show Notification</B> with <B>Contents of URL</B>, so you see what Dime did with each one.</>,
-                    <>Tap the <B>ⓘ</B> button → <B>Privacy</B> → turn on <B>Allow Running When Locked</B>. Without it, alerts that arrive while your phone is locked can be missed.</>,
-                  ]}
-                />
+                <Steps items={iphoneSteps} />
                 <p className="px-1 text-[13px] leading-snug text-ink-3">
-                  Use one of the two for each card. Texts and app alerts for the same purchase are worded differently, so both would log.
+                  Set up texts or app notifications for a card, not both, or it logs twice. App notifications need iOS 27.
                 </p>
+              </div>
+            )}
+            {platform !== "iphone" && (
+              <div className="space-y-3">
+                <CopyField label="Endpoint" value={endpoint} />
+                {tokenBlock}
               </div>
             )}
             {platform === "android" && (
