@@ -5,6 +5,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# One deploy at a time, in order.
+concurrency:
+  group: deploy
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -17,11 +24,14 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint and test
+        run: npm run lint && npm test
 
       - name: Build for Cloudflare
         run: npx opennextjs-cloudflare build
@@ -34,3 +44,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check the live site answers
+        run: |
+          set -euo pipefail
+          page=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 5 --retry-all-errors https://dime.tgoyal.me/login)
+          api=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 5 -X POST https://dime.tgoyal.me/api/ingest -d 'coffee 5')
+          echo "login page $page, api without a token $api"
+          [ "$page" = "200" ] && [ "$api" = "401" ]

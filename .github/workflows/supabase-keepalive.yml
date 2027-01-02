@@ -1,14 +1,19 @@
 name: Supabase keep-alive
 
-# Free Supabase projects pause after 7 days of inactivity. This writes a row
-# every 3 days so that never happens. Setup: run supabase/keepalive.sql once,
-# then add the SUPABASE_SERVICE_ROLE_KEY secret (NEXT_PUBLIC_SUPABASE_URL is
-# already set for the deploy workflow). Either a new secret key (sb_secret_…)
-# or the legacy service_role JWT works: new keys go only in the apikey header.
+# Free Supabase projects pause after a week with too little database activity.
+# One ping every 3 days proved too little (Supabase sent the warning email);
+# their guidance is "a few requests a day". So: one slot that always pings and
+# four that flip a coin, about three pings a day at times that wander.
+#
+# Needs supabase/keepalive.sql run once, and two repo secrets:
+# NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Either a new secret
+# key (sb_secret_…) or the legacy service_role JWT works: new keys go only in
+# the apikey header.
 
 on:
   schedule:
-    - cron: "17 9 */3 * *"
+    - cron: "43 11 * * *" # always pings
+    - cron: "11 2,7,16,21 * * *" # each pings half the time
   workflow_dispatch:
 
 permissions:
@@ -17,37 +22,60 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
     steps:
-      - name: Insert keep-alive row
+      - name: Decide whether this slot pings
+        id: slot
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$SCHEDULE" = "11 2,7,16,21 * * *" ] && [ $((RANDOM % 2)) -eq 0 ]; then
+            echo "Sitting this one out."
+            echo "ping=false" >> "$GITHUB_OUTPUT"
+          else
+            # Scheduled runs also wander by up to 10 minutes; manual ones start at once.
+            [ -n "$SCHEDULE" ] && sleep $((RANDOM % 600))
+            echo "ping=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write a row, read it back, tidy up
+        if: steps.slot.outputs.ping == 'true'
         run: |
           set -euo pipefail
           auth=()
           case "$SUPABASE_KEY" in eyJ*) auth=(-H "Authorization: Bearer $SUPABASE_KEY") ;; esac
-          status=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 --retry-delay 10 \
-            -X POST "$SUPABASE_URL/rest/v1/keepalive" \
-            -H "apikey: $SUPABASE_KEY" "${auth[@]}" \
-            -H "Content-Type: application/json" \
-            -H "Prefer: return=minimal" \
-            -d '{"source":"github-actions"}')
-          cat /tmp/out
-          if [ "$status" -ge 300 ]; then
-            echo "::error::Supabase responded $status"
+          call() {
+            status=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 --retry-delay 10 \
+              -H "apikey: $SUPABASE_KEY" "${auth[@]}" "$@")
+            if [ "$status" -ge 300 ]; then
+              cat /tmp/out
+              echo "::error::Supabase responded $status"
+              exit 1
+            fi
+          }
+          table="$SUPABASE_URL/rest/v1/keepalive"
+          call -X POST "$table" -H "Content-Type: application/json" -H "Prefer: return=minimal" -d '{"source":"github-actions"}'
+          call "$table?select=pinged_at&order=pinged_at.desc&limit=1"
+          echo "Read back: $(cat /tmp/out)"
+          call -X DELETE "$table?pinged_at=lt.$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+
+      # A made-up token takes the same road a phone does: rate limiter (Redis),
+      # token lookup (Supabase), then 401. A 500 means one of them is down.
+      - name: Ask the app itself
+        if: steps.slot.outputs.ping == 'true'
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 \
+            -X POST https://dime.tgoyal.me/api/ingest \
+            -H "Authorization: dime_$(printf 'x%.0s' $(seq 43))" -d 'ping')
+          if [ "$status" != "401" ]; then
+            echo "::error::Dime answered $status (expected 401)"
             exit 1
           fi
-          echo "Supabase pinged ($status)"
-
-      - name: Prune rows older than 30 days
-        run: |
-          auth=()
-          case "$SUPABASE_KEY" in eyJ*) auth=(-H "Authorization: Bearer $SUPABASE_KEY") ;; esac
-          cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          curl -sS -X DELETE "$SUPABASE_URL/rest/v1/keepalive?pinged_at=lt.$cutoff" \
-            -H "apikey: $SUPABASE_KEY" "${auth[@]}" || true
+          echo "Dime, its database and its rate limiter answered"
 
       # GitHub disables scheduled workflows after 60 days with no repo
       # activity. Re-enabling resets that clock, so this keeps itself alive too.

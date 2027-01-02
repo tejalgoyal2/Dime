@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build output and scratch folders
+    ".open-next/**",
+    ".wrangler/**",
+    ".claude/**",
+    "design-concepts/**",
   ]),
 ]);
 

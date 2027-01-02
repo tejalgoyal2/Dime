@@ -16,9 +16,11 @@ Same idea, minus the chat. The pipeline lives in `lib/ingest.ts`:
 
 1. Per-IP limit, checked before any other work.
 2. The token's SHA-256 hash is looked up with the service client, and every query after that is scoped to that user.
-3. Per-token limit, then de-duplication for forwarded alerts (a hash of user + text).
-4. Daily AI budget, the AI (same schema-checked answers), Life/Lego rules plus your history, Zod, insert.
-5. An empty `204` with `X-Dime-Status` in the header.
+3. Per-token limit. An alert with no number in it stops here.
+4. Repeats: the same alert within 10 minutes logs once (`lib/alerts.ts`). The window matters, because many bank alerts carry no date, so tomorrow's identical coffee reads the same as today's.
+5. Daily AI budget, then the AI (same schema-checked answers), with card and account numbers blanked first. Then Life/Lego rules plus your history, Zod, insert.
+6. An empty `204` with `X-Dime-Status` in the header, or one line of text with `?reply=1`.
+7. Every outcome goes into a short per-user list in Redis (`lib/activity.ts`, last 20, 7 days), shown in the Auto-log panel.
 
 Setup guide for humans: [auto-log.md](auto-log.md).
 
@@ -48,8 +50,10 @@ There's no email and no phone. A name maps to a placeholder address for Supabase
 
 ## Running it in production
 
-- **Deploys:** every push to `main` deploys to Cloudflare Workers (`.github/workflows/deploy.yml`).
-- **Keeping Supabase awake:** `.github/workflows/supabase-keepalive.yml` writes a row every three days so the free Supabase project never pauses, and re-enables itself so GitHub doesn't switch it off.
+- **Deploys:** every push to `main` runs lint and tests, deploys to Cloudflare Workers, then checks the login page and the API answer (`.github/workflows/deploy.yml`).
+- **Keeping Supabase awake:** `.github/workflows/supabase-keepalive.yml` has one daily slot that always runs and four that flip a coin, about three a day. Each writes a row, reads it back and sends a made-up token through the live app, so a failure email also means something is down. It re-enables itself so GitHub doesn't switch it off.
+- **Logs:** Workers logs are on (Cloudflare → Workers & Pages → dime → Logs).
+- **Long histories:** Supabase returns at most 1,000 rows per request, so lists and exports ask page by page (`lib/supabase/all-rows.ts`).
 - **Secrets** are Cloudflare Worker secrets. The two `NEXT_PUBLIC_` values are also GitHub secrets, because the build needs them. Supabase keys are the new kind: publishable (`sb_publishable_`) in the browser, secret (`sb_secret_`) on the server.
 - **AI providers** (`lib/ai.ts`): Gemini answers first, Groq is the backup (`openai/gpt-oss-120b`, or `qwen/qwen3.8-27b` for photos). In side-by-side tests Gemini's jokes were clearly better and Groq's free tier hit its token limit quickly. Quick jobs (purchases, receipts, roasts) use the latest Flash-Lite with no thinking; serious ones (advice, "Read my month", subscriptions) use the latest Flash with a little. A swamped or retired model steps to the next one straight away. Answers must match a strict JSON schema. Gemini is named by Google's `gemini-flash-latest` and `gemini-flash-lite-latest` aliases, which Google moves to each new release, so a newer free model needs no code change. `GEMINI_MODEL` and `GROQ_MODEL` override them.
 - **Security headers:** the Content Security Policy gets a fresh nonce per page request (`lib/csp.ts`, set in middleware), so only Dime's own scripts run. Plus HSTS, COOP/CORP same-origin, no framing, no sniffing. Writes check `Sec-Fetch-Site` and `Origin` against cross-site forgery.

@@ -4,6 +4,8 @@
   // Only dime.tgoyal.me: no workers.dev address and no links to old versions.
   "workers_dev": false,
   "preview_urls": false,
+  // Errors and warnings are kept for a few days (Workers & Pages → dime → Logs).
+  "observability": { "enabled": true },
   "compatibility_date": "2026-10-15",
   "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
   "assets": {
