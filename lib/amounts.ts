@@ -5,7 +5,9 @@
 
 export type AmountToken = { start: number; end: number; value: number; dollar: boolean };
 
-const NUMBER = /(\$\s?)?(\d{1,7}(?:[.,]\d{1,2})?)(\s?\$)?/g;
+// "1,234.56" (thousands) first, then "12", "12.50" or "12,50".
+const NUMBER = /(\$\s?)?(\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?)(\s?\$)?/g;
+const THOUSANDS = /,(?=\d{3})/g;
 // Units and markers that make a number part of the name, after it (with or
 // without a space) or right before it.
 const UNIT_AFTER = /^\s?(?:%|percent\b|ml\b|l\b|ltr\b|litres?\b|liters?\b|kg\b|g\b|gb\b|tb\b|lbs?\b|oz\b|pk\b|pack\b|ct\b|pcs?\b|x\b|inch|cm\b|mm\b|"|'|am\b|pm\b|st\b|nd\b|rd\b|th\b|hrs?\b|mins?\b|km\b)/i;
@@ -21,7 +23,7 @@ export function amountTokens(input: string): AmountToken[] {
     if (/[\p{L}\d.,]/u.test(before) || /[\p{L}\d]/u.test(after)) continue;
     const dollar = Boolean(m[1] || m[3]);
     if (!dollar && (UNIT_AFTER.test(input.slice(end)) || MARK_BEFORE.test(input.slice(0, start)))) continue;
-    out.push({ start, end, value: Number(m[2].replace(",", ".")), dollar });
+    out.push({ start, end, value: Number(m[2].replace(THOUSANDS, "").replace(",", ".")), dollar });
   }
   return out;
 }

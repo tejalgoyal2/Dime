@@ -129,7 +129,7 @@ export function MenuTray({
         </div>
 
         <ul className="overflow-hidden rounded-[10px] bg-sunken">
-          <Row icon={<Zap size={18} />} label="Auto-log" detail="Let bank texts log themselves" onClick={() => onOpen("autolog")} />
+          <Row icon={<Zap size={18} />} label="Auto-log" detail="Let bank alerts log themselves" onClick={() => onOpen("autolog")} />
           <Row icon={<ClipboardPaste size={18} />} label="Paste a bunch" detail="Statements, lists, whatever" onClick={() => onOpen("import")} />
           {onArrange && (
             <Row icon={<LayoutGrid size={18} />} label="Arrange cards" detail="Move, hide or bring them back" onClick={onArrange} className="sm:hidden" />

@@ -7,7 +7,7 @@ import { Redis } from "@upstash/redis";
 let _redis: Redis | null = null;
 const limiters = new Map<string, Ratelimit>();
 
-function getRedis(): Redis {
+export function getRedis(): Redis {
   if (!_redis) {
     _redis = new Redis({
       url: process.env.UPSTASH_REDIS_REST_URL!,

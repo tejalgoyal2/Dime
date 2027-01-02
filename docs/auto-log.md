@@ -21,7 +21,14 @@ You'll need two things in every recipe:
 
 ## iPhone
 
-All three use the **Shortcuts** app, which is already on your phone. Pick one, or do all three.
+Everything here uses the **Shortcuts** app, which is already on your phone.
+
+**Where automations live (iOS 27).** Make a new shortcut (or open one), tap **Edit**, then **Automation**, and pick what should set it off. On iOS 26 and earlier it's the **Automation** tab, then **+**.
+
+**The two settings that decide whether it actually runs:**
+
+1. Tap the **ⓘ** button → **Privacy** → turn on **Allow Running When Locked**. Bank alerts arrive while your phone is in your pocket.
+2. If you see an option to ask or confirm before running, turn it off (on iOS 26: **Run Immediately**).
 
 ### 1. "Hey Siri, log expense"
 
@@ -38,28 +45,44 @@ The everyday one. Say it, then say what you bought.
 
 Bonus: add it to your Home Screen or Action button for one-tap logging.
 
-### 2. Tap to pay, logged automatically (Apple Pay)
+### See what happened, every time
 
-The magic one. Every time you tap your phone or watch to pay, Dime logs it. You literally do nothing.
+For the automations below, add `?reply=1` to the end of the URL and add a **Show Notification** action after it with **Contents of URL** as the text. Your phone then tells you "Logged Starbucks, $6.45" or "Not logged: …". Take the notification out once you trust it.
 
-1. Shortcuts → **Automation** → **+** → **Transaction** (it's under Wallet).
-2. Pick your cards. Choose **Run Immediately** and turn off **Notify When Run**.
-3. Tap **New Blank Automation** and add **Get Contents of URL**, set up like above (POST, the `Authorization` header, JSON body).
-4. For the `text` value, tap the variables and build: **Shortcut Input → Merchant**, a space, then **Shortcut Input → Amount**. It ends up like "Starbucks $6.45".
+### 2. Bank app notifications (iOS 27)
 
-This only fires for Apple Pay in person. Online and card-swipe purchases still need recipe 1 or 3.
+For banks that alert you with app notifications (RBC and friends) instead of texts.
+
+1. In your bank's app, make sure purchase alerts are switched on as **push notifications**.
+2. New shortcut → **Edit** → **Automation** → **Notification**. Pick your bank's app. If it notifies you about other things too, filter on a word like `purchase`.
+3. Add **Get Contents of URL**, set up as above (POST, the `Authorization` header, JSON body).
+4. JSON body: `text` = the **Notification** variable's **Title**, a space, then its **Body**. Add a second field `source` = `notification`.
+5. Turn on **Allow Running When Locked**, then test with a small real purchase while the phone is locked. Apple's guide doesn't yet list notifications among the automations that can always run on their own, so see it work once.
+
+This needs iOS 27. If your bank app is locked behind Face ID (the iOS app lock), its notifications aren't passed to Shortcuts.
 
 ### 3. Forward your bank's texts
 
 If your bank texts you every purchase ("Your card was charged $14.85 at..."), Dime can read those.
 
-1. Shortcuts → **Automation** → **+** → **Message**.
-2. **Message Contains**: a word your bank always uses, like `charged`, `debited` or `purchase`. Or set **Sender** to your bank.
-3. **Run Immediately**, then **New Blank Automation** → **Get Contents of URL** like above.
+1. New shortcut → **Edit** → **Automation** → **Message**.
+2. **Message Contains**: a word that is in **every** purchase text your bank sends. Check a few real ones first: banks word card, debit and online purchases differently. Leave **Sender** empty, since bank short codes can't be picked there. If there's no one common word, make one automation per word.
+3. Add **Get Contents of URL** like above.
 4. JSON body: `text` = **Shortcut Input → Message**, and add a second field `source` = `sms`.
 5. **Test it by texting yourself** something that matches your trigger. Don't press Play in the editor: that runs the shortcut with no message, so Dime (rightly) says "no message text came through".
 
-Dime ignores OTPs, refunds, deposits and declined payments, and if the same text arrives twice it only logs it once.
+### 4. Tap to pay, logged automatically (Apple Pay)
+
+Every time you tap your phone or watch to pay, Dime logs it.
+
+1. New shortcut → **Edit** → **Automation** → **Transaction**.
+2. Pick your cards.
+3. Add **Get Contents of URL**, set up like above.
+4. For the `text` value, tap the variables and build: **Shortcut Input → Merchant**, a space, then **Shortcut Input → Amount**. It ends up like "Starbucks $6.45".
+
+This only fires for Apple Pay in person. Online and card-swipe purchases still need another recipe.
+
+**Pick one alert source per card.** A tap-to-pay, the bank's text and the app's notification for one coffee are worded differently, so Dime can't tell they're the same purchase.
 
 ---
 
@@ -89,6 +112,21 @@ Tasker works too if you already live in Tasker; same idea, an **HTTP Request** a
 3. Body: `{"text": "{{what}}"}`. Put the shortcut on your home screen.
 
 Google Assistant can open that shortcut by name too.
+
+---
+
+## Something didn't show up?
+
+Open Dime → avatar → **Auto-log**. **What your phone sent** lists the last 20 things that arrived, for 7 days.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| Nothing for that purchase | The phone never sent it | Check that the automation is on, **Allow Running When Locked** is on, the filter word is really in that alert, and that the bank sent the alert the way you expect (text or notification) |
+| **Skipped** | It arrived, but didn't read as a purchase | The preview shows what arrived. If the amount is missing from it, the shortcut is sending the wrong variable |
+| **Repeat** | The same words arrived twice within 10 minutes | Nothing: it was logged the first time |
+| **Failed** | It arrived and something went wrong | The line says what. Log that one by hand |
+
+If the list stays empty even for a test, the token or URL is wrong: a bad token can't be matched to you, so it can't be listed.
 
 ---
 
@@ -133,11 +171,11 @@ Anything that can send a POST request works. Point it at the URL with the header
 { "text": "Your Visa *4417 was charged $14.85 at BLUE BOTTLE", "source": "sms", "date": "2026-10-29" }
 ```
 
-- `text` (required): the note or the alert, up to 1500 characters. `message`, `body` and `content` work as names too.
-- `source` (optional): `api` (default), `shortcut`, `sms`, `email` or `notification`. Only `sms`, `email` and `notification` get de-duplicated, because two "coffee 5"s in a day are two coffees.
+- `text` (required): the note or the alert. Only the first 1500 characters are read. `message`, `body` and `content` work as names too.
+- `source` (optional): `api` (default), `shortcut`, `sms`, `email` or `notification`. Only `sms`, `email` and `notification` get de-duplicated (the same words within 10 minutes), because two "coffee 5"s in a day are two coffees.
 - `date` (optional): `YYYY-MM-DD`, to log something from another day.
 
-**Response.** Success is an empty `204 No Content`. If you're curious what happened, the `X-Dime-Status` header says `logged`, `duplicate` or `ignored` (not a purchase).
+**Response.** Success is an empty `204 No Content`. The `X-Dime-Status` header says `logged`, `duplicate` or `ignored` (not a purchase). With `?reply=1` you get `200` and one line of text instead, and errors come back as text too.
 
 Errors come back as JSON (`{ "error", "code", "retryAfter" }`):
 
@@ -148,10 +186,11 @@ Errors come back as JSON (`{ "error", "code", "retryAfter" }`):
 | 413 | Message too long (8 KB max) |
 | 422 | Couldn't find a purchase in that |
 | 429 | Slow down (see the limits) |
+| 500 | Dime's database or rate limiter is down. Try again later |
 
 **Limits**, so nobody can run up the bill: 30 requests a minute per IP, 12 a minute per token, and 300 AI reads per person per day (shared with the app).
 
-**Privacy.** Dime sends the text to Google's Gemini (or Groq, if Gemini is busy) to work out the item and price, saves the expense, and keeps a hash of alerts so it can spot duplicates. It doesn't keep the original message.
+**Privacy.** Dime blanks card, account and reference numbers in alerts, then sends the text to Google's Gemini (or Groq, if Gemini is busy) to work out the item and price. A message with no number in it is never sent. On Gemini's free tier, Google may use what's sent to improve its products and reviewers may read it. Dime keeps a fingerprint of each logged alert to spot repeats, and for 7 days the first line of what arrived (codes and long numbers blanked) for the activity list. It doesn't keep the full message.
 
 **Sorting.** If you've flipped something to Life or Lego before, auto-logged expenses with the same name follow your call.
 

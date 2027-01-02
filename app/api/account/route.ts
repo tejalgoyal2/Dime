@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { checkRateLimit, getRequestIp } from "@/lib/rate-limit";
 import { isValidOrigin } from "@/lib/origin-check";
 import { apiError } from "@/lib/api-error";
+import { clearActivity } from "@/lib/activity";
 
 // Delete my account: every expense, every auto-log token, the saved layout,
 // and the login itself. There is no undo and no backup.
@@ -29,6 +30,7 @@ export async function DELETE(request: NextRequest) {
       // A table that doesn't exist yet (migration not run) is fine to skip.
       if (error && error.code !== "42P01") return apiError("Couldn't finish deleting. Try again and I'll pick up where I left off.", "INTERNAL_ERROR", 500);
     }
+    await clearActivity(user.id).catch(() => {}); // it expires in a week anyway
     const { error } = await admin.auth.admin.deleteUser(user.id);
     if (error) return apiError("Couldn't delete the login. Your data is already gone; try again?", "INTERNAL_ERROR", 500);
 

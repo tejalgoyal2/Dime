@@ -4,6 +4,7 @@ import { checkRateLimit, getRequestIp } from "@/lib/rate-limit";
 import { apiError } from "@/lib/api-error";
 import { sanitizeCsvCell } from "@/lib/csv-sanitize";
 import { localISODate } from "@/lib/dates";
+import { allRows } from "@/lib/supabase/all-rows";
 
 // Your whole history as a CSV file. Made on the server and sent as a normal
 // download, so it works in every browser, installed web apps and phones
@@ -18,12 +19,16 @@ export async function GET(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return apiError("Unauthorized", "UNAUTHORIZED", 401);
 
-  const { data, error } = await supabase
-    .from("expenses")
-    .select("date, item_name, category, type, amount, emoji")
-    .eq("user_id", user.id)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { data, error } = await allRows((from, to) =>
+    supabase
+      .from("expenses")
+      .select("date, item_name, category, type, amount, emoji", { count: "exact" })
+      .eq("user_id", user.id)
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to)
+  );
   if (error) return apiError("Couldn't read your expenses", "INTERNAL_ERROR", 500);
 
   const cell = (v: string) => `"${sanitizeCsvCell(v).replace(/"/g, '""')}"`;

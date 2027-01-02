@@ -3,15 +3,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
-import { Check, Copy, Trash2, Zap } from "lucide-react";
+import { Check, Copy, RotateCw, Trash2, Zap } from "lucide-react";
 import { Pills } from "@/components/ui/pills";
 import { useExpenses } from "@/components/providers/expenses-provider";
 import { useToast } from "@/components/providers/toast-provider";
 import { Tray } from "@/components/ui/tray";
 import { Button } from "@/components/ui/button";
+import type { AutologEvent } from "@/lib/activity";
 
 type Token = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null };
 type Platform = "iphone" | "android" | "other";
+type Alerts = "texts" | "app";
+
+const OUTCOME: Record<AutologEvent["outcome"], { label: string; dot: string }> = {
+  logged: { label: "Logged", dot: "bg-[#2fbf71]" },
+  duplicate: { label: "Repeat", dot: "bg-ink-3" },
+  ignored: { label: "Skipped", dot: "bg-ink-3" },
+  failed: { label: "Failed", dot: "bg-danger" },
+};
 
 const SAMPLE = "RBC: Your Visa card ending 4417 was charged $14.85 at BLUE BOTTLE COFFEE TORONTO on Oct 25.";
 
@@ -54,6 +63,47 @@ function Steps({ items }: { items: React.ReactNode[] }) {
 
 const B = ({ children }: { children: React.ReactNode }) => <span className="font-medium text-ink">{children}</span>;
 
+const pills = {
+  className: "rounded-[10px] bg-sunken p-1",
+  buttonClassName: "h-9 flex-1 rounded-[8px] text-[14px] font-medium",
+  markerClassName: "bg-paper shadow-paper",
+  activeClassName: "text-ink",
+  idleClassName: "text-ink-2 hover:text-ink",
+};
+
+/** The last things the phone sent, so a missing expense can be traced. */
+function Activity({ events, onReload }: { events: AutologEvent[] | null; onReload: () => void }) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between px-1">
+        <p className="text-[12px] font-medium text-ink-3">What your phone sent (last 7 days)</p>
+        <button onClick={onReload} aria-label="Check again" className="flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-3 hover:bg-sunken hover:text-ink active:scale-90">
+          <RotateCw size={13} />
+        </button>
+      </div>
+      {!events?.length ? (
+        <p className="rounded-[10px] bg-sunken px-4 py-3 text-[13px] leading-snug text-ink-2">
+          {events ? "Nothing yet. If you bought something and it isn't here, your phone never sent it: check the automation." : "Loading…"}
+        </p>
+      ) : (
+        <ul className="overflow-hidden rounded-[10px] bg-sunken">
+          {events.map((e, i) => (
+            <li key={`${e.at}-${i}`} className="border-b border-line px-4 py-2.5 last:border-b-0">
+              <span className="flex items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${OUTCOME[e.outcome].dot}`} />
+                <span className="text-[13px] font-medium">{OUTCOME[e.outcome].label}</span>
+                <span className="ml-auto text-[12px] text-ink-3">{formatDistanceToNowStrict(parseISO(e.at), { addSuffix: true })}</span>
+              </span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-ink-2 first-letter:uppercase">{e.note}</span>
+              {e.preview && <span className="mt-0.5 block break-words text-[12px] leading-snug text-ink-3">“{e.preview}”</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function AutologTray({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { toast } = useToast();
   const { refresh } = useExpenses();
@@ -63,6 +113,8 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
   const [platform, setPlatform] = useState<Platform>("iphone");
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<Alerts>("texts");
+  const [events, setEvents] = useState<AutologEvent[] | null>(null);
   const endpoint = typeof window === "undefined" ? "/api/ingest" : `${window.location.origin}/api/ingest`;
 
   const load = useCallback(() => {
@@ -75,9 +127,17 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
       .catch(() => setUnavailable(true));
   }, []);
 
+  const loadEvents = useCallback(() => {
+    fetch("/api/activity")
+      .then(async (r) => setEvents(r.ok ? ((await r.json()) as AutologEvent[]) : []))
+      .catch(() => setEvents([]));
+  }, []);
+
   useEffect(() => {
-    if (open) load();
-  }, [open, load]);
+    if (!open) return;
+    load();
+    loadEvents();
+  }, [open, load, loadEvents]);
 
   async function create() {
     setBusy(true);
@@ -115,6 +175,8 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
     const d = r && !r.ok ? ((await r.json().catch(() => null)) as { error?: string } | null) : null;
     setTest(status === "logged" ? "Logged it. Check your receipt." : status === "duplicate" ? "Already had that one." : status === "ignored" ? "Not a purchase, so I skipped it." : d?.error ?? "No response");
     if (r?.ok) refresh();
+    // The list is written just after the reply; give it a moment.
+    setTimeout(loadEvents, 600);
   }
 
   const shownToken = fresh ?? "dime_••••••••••••";
@@ -123,8 +185,8 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
     <Tray open={open} onClose={onClose} title="Auto-log" icon={<Zap size={18} />}>
       <div className="space-y-5">
         <p className="text-[15px] leading-snug text-ink-2">
-          Your bank already texts you every purchase. Forward those texts here and they log themselves. Dime ignores OTPs,
-          refunds and deposits, and never logs the same message twice.
+          Your bank already tells you about every purchase, by text or app notification. Send those here and they log
+          themselves. Dime ignores OTPs, refunds and deposits, and logs a twice-sent alert once.
         </p>
 
         {unavailable ? (
@@ -146,11 +208,7 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
                 { value: "android", label: "Android" },
                 { value: "other", label: "Anything" },
               ]}
-              className="rounded-[10px] bg-sunken p-1"
-              buttonClassName="h-9 flex-1 rounded-[8px] text-[14px] font-medium"
-              markerClassName="bg-paper shadow-paper"
-              activeClassName="text-ink"
-              idleClassName="text-ink-2 hover:text-ink"
+              {...pills}
             />
 
             <div className="space-y-3">
@@ -173,15 +231,39 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
             </div>
 
             {platform === "iphone" && (
-              <Steps
-                items={[
-                  <>Open <B>Shortcuts</B> → <B>Automation</B> → <B>+</B> → <B>Message</B>.</>,
-                  <>Set <B>Message Contains</B> to a word your bank uses, like <B>charged</B> or <B>debited</B> (or pick your bank as <B>Sender</B>). Choose <B>Run Immediately</B>.</>,
-                  <>Add <B>Get Contents of URL</B>. URL: the endpoint. Method <B>POST</B>. Header <B>Authorization</B> = your token, just <code>{shownToken.slice(0, 14)}…</code> pasted as is.</>,
-                  <>Request Body <B>JSON</B>, key <B>text</B>, value <B>Shortcut Input → Message</B>. Add a second key <B>source</B> = <code>sms</code> so a repeated text only logs once.</>,
-                  <>To test, text yourself something that matches. Pressing Play sends no message, so it will say &quot;no message text&quot;.</>,
-                ]}
-              />
+              <div className="space-y-3">
+                <Pills
+                  label="Where your bank alerts you"
+                  value={alerts}
+                  onChange={setAlerts}
+                  options={[
+                    { value: "texts", label: "Text messages" },
+                    { value: "app", label: "App notifications" },
+                  ]}
+                  {...pills}
+                />
+                <Steps
+                  items={[
+                    <>Open <B>Shortcuts</B>, make a new shortcut, tap <B>Edit</B>, then <B>Automation</B>. (Before iOS 27: the <B>Automation</B> tab, then <B>+</B>.)</>,
+                    alerts === "texts" ? (
+                      <>Choose <B>Message</B>. Set <B>Message Contains</B> to a word every one of your bank&apos;s texts uses. Leave Sender empty: short codes can&apos;t be picked there.</>
+                    ) : (
+                      <>Choose <B>Notification</B> (needs iOS 27) and pick your bank&apos;s app. Filter on a word like <B>purchase</B> if it sends other things too.</>
+                    ),
+                    <>Add <B>Get Contents of URL</B>. URL: the endpoint, with <code className="whitespace-nowrap">?reply=1</code> on the end. Method <B>POST</B>. Header <B>Authorization</B> = your token, <code>{shownToken.slice(0, 14)}…</code> pasted as is.</>,
+                    alerts === "texts" ? (
+                      <>Request Body <B>JSON</B>: key <B>text</B> = <B>Shortcut Input → Message</B>, key <B>source</B> = <code>sms</code>.</>
+                    ) : (
+                      <>Request Body <B>JSON</B>: key <B>text</B> = the <B>Notification</B>&apos;s <B>Title</B> and <B>Body</B>, key <B>source</B> = <code>notification</code>.</>
+                    ),
+                    <>Add <B>Show Notification</B> with <B>Contents of URL</B>, so you see what Dime did with each one.</>,
+                    <>Tap the <B>ⓘ</B> button → <B>Privacy</B> → turn on <B>Allow Running When Locked</B>. Without it, alerts that arrive while your phone is locked can be missed.</>,
+                  ]}
+                />
+                <p className="px-1 text-[13px] leading-snug text-ink-3">
+                  Use one of the two for each card. Texts and app alerts for the same purchase are worded differently, so both would log.
+                </p>
+              </div>
             )}
             {platform === "android" && (
               <Steps
@@ -213,6 +295,8 @@ export function AutologTray({ open, onClose }: { open: boolean; onClose: () => v
             >
               More ways: Apple Pay, Siri, Raycast, the terminal →
             </a>
+
+            <Activity events={events} onReload={loadEvents} />
 
             {tokens && tokens.length > 0 && (
               <div>

@@ -2,25 +2,30 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod/v4";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { checkAiBudget, checkRateLimit, getRequestIp } from "@/lib/rate-limit";
-import { apiError } from "@/lib/api-error";
+import { apiError, type ApiErrorCode } from "@/lib/api-error";
 import { ask, S } from "@/lib/ai";
 import { amountWasTyped, CATEGORIES, CURRENCY_RULE, learnFromHistory, LIFE_LEGO_RULES } from "@/lib/life-lego";
 import { ISO_DATE } from "@/lib/dates";
 import { createExpenseSchema } from "@/lib/schemas/expense";
 import { sha256Hex } from "@/lib/tokens";
 import { todayIn } from "@/lib/tz";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { afterResponse } from "@/lib/after-response";
+import { recordActivity, type AutologEvent } from "@/lib/activity";
+import { ALERT_SOURCES, preview, redactNumbers, REPEAT_WINDOW_MS, repeatRef } from "@/lib/alerts";
 
 // The shared pipeline behind /api/ingest and /api/quick-add: guard, read the
 // message (a bank alert or a plain note like "coffee 5"), log it once.
 // Automations don't need a reply, so success is an empty 204 with the outcome
-// in an X-Dime-Status header (logged, duplicate or ignored). Errors stay JSON.
+// in an X-Dime-Status header (logged, duplicate or ignored). Add ?reply=1 for
+// one line of text instead, to show as a phone notification. Errors stay JSON
+// (text with ?reply=1). Every outcome also lands in the activity list.
 
 const MAX_BODY = 8 * 1024;
 export const TOKEN_SHAPE = /^dime_[A-Za-z0-9_-]{43}$/;
 
 const bodySchema = z.object({
-  text: z.string().trim().min(2).max(1500),
+  // A long email is cut short, not refused: the amount is near the top.
+  text: z.string().trim().min(2).transform((t) => t.slice(0, 1500)),
   source: z.enum(["sms", "email", "notification", "shortcut", "api"]).default("api"),
   sender: z.string().max(80).optional(),
   date: z.string().regex(ISO_DATE).optional(),
@@ -105,25 +110,42 @@ export async function userForToken(token: string) {
   const admin = createAdminClient();
   if (!admin) return null;
   const tokenHash = await sha256Hex(token);
-  const { data } = await admin.from("api_tokens").select("id, user_id").eq("token_hash", tokenHash).maybeSingle();
+  const { data, error } = await admin.from("api_tokens").select("id, user_id").eq("token_hash", tokenHash).maybeSingle();
+  // A database that's down is not a wrong token: say so (500), don't say 401.
+  if (error) throw error;
   if (!data) return null;
-  // Recorded after the response; waitUntil keeps the Worker alive for it.
-  const touch = admin.from("api_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", data.id).then(() => {});
-  try {
-    getCloudflareContext().ctx.waitUntil(touch);
-  } catch {
-    void touch; // not on Workers (local dev): it just runs
-  }
+  afterResponse(admin.from("api_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", data.id).then(() => {}));
   return { userId: data.user_id as string, bucket: tokenHash.slice(0, 24) };
 }
 
-const done = (status: "logged" | "duplicate" | "ignored") =>
-  new NextResponse(null, { status: 204, headers: { "X-Dime-Status": status } });
+type Outcome = AutologEvent["outcome"];
+export type LogOptions = {
+  /** Answer with a line of text (?reply=1) instead of an empty 204. */
+  reply?: boolean;
+  /** Noted in the activity list, e.g. which old endpoint was used. */
+  via?: string;
+};
 
-export async function logMessage(userId: string, bucket: string, body: NonNullable<Awaited<ReturnType<typeof readBody>>>) {
+export async function logMessage(userId: string, bucket: string, body: NonNullable<Awaited<ReturnType<typeof readBody>>>, options: LogOptions = {}) {
+  const source = body.success ? body.data.source : "api";
+  const seen = body.success ? preview(body.data.text) : undefined;
+  const record = (outcome: Outcome, note: string, shown = seen) =>
+    recordActivity(userId, { outcome, note: options.via ? `${note} (${options.via})` : note, source, preview: shown });
+
+  const done = (status: Exclude<Outcome, "failed">, note: string, shown = seen) => {
+    record(status, note, shown);
+    const headers = { "X-Dime-Status": status };
+    if (!options.reply) return new NextResponse(null, { status: 204, headers });
+    return new NextResponse(status === "logged" ? `Logged ${note}` : `Not logged: ${note}`, { status: 200, headers });
+  };
+  const fail = (message: string, code: ApiErrorCode, status: number, retryAfter?: number) => {
+    record("failed", message);
+    return options.reply ? new NextResponse(`Not logged: ${message}`, { status }) : apiError(message, code, status, retryAfter);
+  };
+
   if (!body.success) {
     const noText = body.error.issues.some((i) => i.path[0] === "text");
-    return apiError(
+    return fail(
       noText
         ? 'No message text came through. Send { "text": "coffee 5" }. (Pressing Play in Shortcuts sends no message: text yourself something that matches your automation to test.)'
         : 'Send { "text": "…" }, e.g. { "text": "coffee 5" }',
@@ -133,42 +155,55 @@ export async function logMessage(userId: string, bucket: string, body: NonNullab
   }
 
   const perToken = await checkRateLimit(`token:${bucket}`, "api-token");
-  if (!perToken.allowed) return apiError("Too many requests for this token. Slow down.", "RATE_LIMITED", 429, perToken.retryAfter);
+  if (!perToken.allowed) return fail("Too many requests for this token. Slow down.", "RATE_LIMITED", 429, perToken.retryAfter);
 
   const admin = createAdminClient();
-  if (!admin || !(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY)) return apiError("Auto-log isn't configured on the server", "MISSING_CONFIG", 503);
+  if (!admin || !(process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY)) return fail("Auto-log isn't configured on the server", "MISSING_CONFIG", 503);
 
-  const { text, source, sender } = body.data;
+  const { text, sender } = body.data;
+  const isAlert = ALERT_SOURCES.includes(source);
+  // No number, no purchase. Stops here: nothing goes to the AI, and the words
+  // (which could be any text your filter caught) aren't kept.
+  if (isAlert && !/\d/.test(text)) return done("ignored", "no amount in that message", "");
+
   // Your date, not the server's (UTC): from your saved time zone.
   const today = body.data.date ?? todayIn((await admin.auth.admin.getUserById(userId)).data.user?.user_metadata?.tz);
 
   // A bank alert forwarded twice (or by two automations) logs once. Typed notes
   // don't dedupe: two "coffee 5"s in a day are two coffees.
-  const isAlert = source === "sms" || source === "email" || source === "notification";
-  const sourceRef = isAlert ? await sha256Hex(`${userId}:${text.replace(/\s+/g, " ").toLowerCase()}`) : null;
-  if (sourceRef) {
-    const { data: dupe } = await admin.from("expenses").select("id").eq("user_id", userId).eq("source_ref", sourceRef).maybeSingle();
-    if (dupe) return done("duplicate");
+  const now = Date.now();
+  const hash = isAlert ? await sha256Hex(`${userId}:${text.replace(/\s+/g, " ").toLowerCase()}`) : null;
+  if (hash) {
+    const { data: twins } = await admin
+      .from("expenses")
+      .select("id")
+      .eq("user_id", userId)
+      .like("source_ref", `${hash}%`)
+      .gte("created_at", new Date(now - REPEAT_WINDOW_MS).toISOString())
+      .limit(1);
+    if (twins?.length) return done("duplicate", "the same message arrived in the last 10 minutes");
   }
 
   const budget = await checkAiBudget(userId);
-  if (!budget.allowed) return apiError("That's enough for today. Dime's AI budget resets tomorrow.", "RATE_LIMITED", 429, budget.retryAfter);
+  if (!budget.allowed) return fail("That's enough for today. Dime's AI budget resets tomorrow.", "RATE_LIMITED", 429, budget.retryAfter);
 
+  const message = isAlert ? redactNumbers(text) : text;
   let parsedAi: unknown;
   try {
     parsedAi = await ask({
       system: INGEST_SYSTEM,
-      prompt: `${sender ? `Sender: ${sender.replace(/[\r\n"<>]/g, " ")}\n` : ""}<message>\n${text.replace(/<\/?message>/gi, "")}\n</message>`,
+      prompt: `${sender ? `Sender: ${sender.replace(/[\r\n"<>]/g, " ")}\n` : ""}<message>\n${message.replace(/<\/?message>/gi, "")}\n</message>`,
       schema: INGEST_SCHEMA,
       lenient: true,
       temperature: 0.2,
     });
   } catch {
-    return apiError("Couldn't read that message", "AI_PARSE_ERROR", 422);
+    return fail("Couldn't read that message", "AI_PARSE_ERROR", 422);
   }
   const ai = aiSchema.safeParse(parsedAi);
-  if (!ai.success) return apiError("Couldn't read that message", "AI_PARSE_ERROR", 422);
-  if (!ai.data.is_purchase || !ai.data.amount || !amountWasTyped(text, ai.data.amount, ai.data.name ?? "")) return done("ignored");
+  if (!ai.success) return fail("Couldn't read that message", "AI_PARSE_ERROR", 422);
+  if (!ai.data.is_purchase || !ai.data.amount) return done("ignored", "that didn't look like a purchase");
+  if (!amountWasTyped(text, ai.data.amount, ai.data.name ?? "")) return done("ignored", "couldn't match the amount to the message");
 
   // Same merchant as before? Sort it the way you sorted it last time.
   const [sorted] = await learnFromHistory(admin, userId, [{ item_name: ai.data.name, type: ai.data.type, category: ai.data.category }]);
@@ -180,14 +215,15 @@ export async function logMessage(userId: string, bucket: string, body: NonNullab
     date: today,
     emoji: ai.data.emoji?.slice(0, 10) || null,
   });
-  if (!expense.success) return apiError("Couldn't find an amount in that", "AI_PARSE_ERROR", 422);
+  if (!expense.success) return fail("Couldn't find an amount in that", "AI_PARSE_ERROR", 422);
 
-  const { error } = await admin.from("expenses").insert({ ...expense.data, user_id: userId, source, source_ref: sourceRef });
+  const label = `${expense.data.item_name}, $${expense.data.amount.toFixed(2)}`;
+  const { error } = await admin.from("expenses").insert({ ...expense.data, user_id: userId, source, source_ref: hash ? repeatRef(hash, now) : null });
   if (error) {
-    if (error.code === "23505") return done("duplicate");
-    return apiError("Couldn't save it", "INTERNAL_ERROR", 500);
+    if (error.code === "23505") return done("duplicate", "the same message arrived in the last 10 minutes");
+    return fail("Couldn't save it", "INTERNAL_ERROR", 500);
   }
-  return done("logged");
+  return done("logged", label);
 }
 
 // The token, with or without a leading "Bearer " (people paste it either way).

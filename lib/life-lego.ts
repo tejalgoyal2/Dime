@@ -41,13 +41,15 @@ export const CURRENCY_RULE = `Amounts are Canadian dollars. If they name another
 
 /**
  * Did the amount come from what they typed? Models sometimes "know" a price.
- * Accepts a typed number, a count times a price ("2 coffees at 4"), or "2k".
+ * Accepts a typed number ("1,234.56" too), a count times a price ("2 coffees
+ * at 4"), or "2k".
  * Skipped when there are no digits (they wrote "five bucks") or the name
  * says a currency was converted.
  */
 export function amountWasTyped(text: string, amount: number, name: string) {
   if (/\((?:[\d.,]+\s*)?[A-Z]{3}\)/.test(name)) return true;
-  const nums = [...text.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => Number(m[0].replace(",", ".")));
+  const plain = text.replace(/(\d),(?=\d{3}(?!\d))/g, "$1"); // 2,150.75 is one number
+  const nums = [...plain.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => Number(m[0].replace(",", ".")));
   if (!nums.length) return true;
   const near = (a: number, b: number) => Math.abs(a - b) < 0.011;
   if (nums.some((n) => near(n, amount) || near(n * 1000, amount))) return true;

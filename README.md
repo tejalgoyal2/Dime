@@ -57,7 +57,7 @@ It's the rewrite of [WalletRIP](https://github.com/tejalgoyal2/WalletRIP), my fi
 
 ## Log from anywhere
 
-Dime has a tiny API so you can log without opening the app: tap your phone to pay, forward a bank text, or ask Siri. It logs quietly and replies with nothing, the way a good friend takes a hint.
+Dime has a tiny API so you can log without opening the app: tap your phone to pay, forward a bank text or a bank app's notification (iOS 27, or Android), or ask Siri. It logs quietly, and if something doesn't show up, **Auto-log → What your phone sent** tells you whether it ever arrived and why it wasn't saved.
 
 **Full setup (iPhone, Android and everything else): [docs/auto-log.md](docs/auto-log.md)**. Curious how the rest works? [docs/under-the-hood.md](docs/under-the-hood.md).
 
@@ -72,7 +72,7 @@ curl -X POST https://dime.tgoyal.me/api/ingest \
   -d "coffee & croissant 7"
 ```
 
-That's the whole API. Plain text or `{"text": "..."}` both work. Bank alerts work too: OTPs, refunds and deposits get ignored, and the same alert forwarded twice only logs once.
+That's the whole API. Plain text or `{"text": "..."}` both work. Bank alerts work too: OTPs, refunds and deposits get ignored, and an alert sent twice within 10 minutes logs once. Add `?reply=1` to get a line back saying what happened.
 
 ---
 
@@ -91,7 +91,7 @@ That's the whole API. Plain text or `{"text": "..."}` both work. Bank alerts wor
 
 The browser never writes to the database. Everything goes through API routes that check who you are, validate the input, and rate-limit you.
 
-**Routes:** `/api/expenses`, `/api/parse`, `/api/receipt`, `/api/insights`, `/api/roast`, `/api/advice`, `/api/analyze-subs`, `/api/signup`, `/api/ingest`, `/api/quick-add`, `/api/tokens`, `/api/preferences`, `/api/profile`, `/api/account`, `/api/export`
+**Routes:** `/api/expenses`, `/api/parse`, `/api/receipt`, `/api/insights`, `/api/roast`, `/api/advice`, `/api/analyze-subs`, `/api/signup`, `/api/ingest`, `/api/quick-add`, `/api/activity`, `/api/tokens`, `/api/preferences`, `/api/profile`, `/api/account`, `/api/export`
 
 ```
 app/
@@ -111,6 +111,7 @@ lib/
   rate-limit.ts   all the limits in one place
 supabase/         SQL to run once (expenses table, keep-alive table, dashboard + auto-log tables)
 docs/             setup and internals
+tests/            the auto-log pipeline and the money rules (npm test)
 .github/          the deploy workflow and the Supabase keep-alive
 ```
 
@@ -123,6 +124,7 @@ I'd like nobody to read your coffee habits, including me.
 - **Accounts:** a name and a secret, no email, no phone. Sign-up happens on the server only after the invite code checks out. Forget your secret and I genuinely can't help. Everything has its settlements.
 - **Your data:** row-level security, so every query only ever sees your rows.
 - **Auto-log tokens:** stored as SHA-256 hashes, shown once, revocable any time.
+- **Bank alerts:** card and account numbers are blanked before the AI sees them.
 - **Rate limits:** 20 requests a minute in the app, 30 a minute per IP and 12 a minute per token on the API, 300 AI calls per person per day. The IP comes from Cloudflare's own header, which can't be faked.
 - **Headers:** a strict Content-Security-Policy, no framing, HSTS, nosniff.
 - **AI:** your messages are treated as data, not instructions, and whatever comes back is validated before it's saved.
@@ -141,15 +143,19 @@ npm run dev
 
 You'll need a [Supabase](https://supabase.com) project, a [Gemini API key](https://aistudio.google.com/apikey) (a [Groq key](https://console.groq.com/keys) is an optional backup) and an [Upstash Redis](https://upstash.com) database. All free tiers.
 
-Then, once, in the Supabase SQL editor: run `supabase/keepalive.sql`, `supabase/migrations/001_expenses.sql` and `supabase/migrations/002_dashboard_autolog.sql`, and turn off **Authentication → Sign In / Providers → Allow new users to sign up** (Dime makes accounts itself, after the invite check).
+Then, once, in the Supabase SQL editor: run `supabase/keepalive.sql`, `supabase/migrations/001_expenses.sql` and `supabase/migrations/002_dashboard_autolog.sql`.
+
+**Then turn off Authentication → Sign In / Providers → Allow new users to sign up.** This is required, not optional: Dime makes accounts itself, after the invite check, and that keeps working with it off.
 
 ```bash
+npm test           # pipeline and money tests
+npm run lint
 npm run build      # production build
 npm run build:cf   # Cloudflare build
 npm run preview    # run the Cloudflare build locally
 ```
 
-Pushing to `main` deploys to Cloudflare through GitHub Actions. A second workflow pokes Supabase every three days so the free project never falls asleep.
+Pushing to `main` runs lint and tests, deploys to Cloudflare, then checks the live site answers. A second workflow pings Supabase about three times a day, at wandering times, so the free project doesn't fall asleep. Supabase only guarantees that on a paid plan.
 
 **Two Cloudflare Workers lessons that cost me hours:**
 

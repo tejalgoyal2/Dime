@@ -15,16 +15,19 @@ export async function POST(request: NextRequest) {
 
     const token = bearer(request);
     let who = await userForToken(token);
+    let via: string | undefined;
     const legacy = process.env.QUICK_ADD_TOKEN;
     const legacyUser = process.env.QUICK_ADD_USER_ID;
     if (!who && legacy && legacyUser && token.length >= 16 && (await sameSecret(token, legacy))) {
       who = { userId: legacyUser, bucket: "legacy-quick-add" };
+      via = "old shared token";
     }
     if (!who) return apiError("Missing or invalid token", "UNAUTHORIZED", 401);
 
     const body = await readBody(request);
     if (!body) return apiError("That message is too long", "VALIDATION_FAILED", 413);
-    return await logMessage(who.userId, who.bucket, body.success ? { ...body, data: { ...body.data, source: body.data.source === "api" ? "shortcut" : body.data.source } } : body);
+    const tagged = body.success ? { ...body, data: { ...body.data, source: body.data.source === "api" ? ("shortcut" as const) : body.data.source } } : body;
+    return await logMessage(who.userId, who.bucket, tagged, { reply: request.nextUrl.searchParams.get("reply") === "1", via });
   } catch {
     return apiError("Something went wrong", "INTERNAL_ERROR", 500);
   }

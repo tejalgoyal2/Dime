@@ -10,6 +10,7 @@ import {
   patchExpenseSchema,
 } from "@/lib/schemas/expense";
 import type { ExpenseRow } from "@/lib/supabase/types";
+import { allRows } from "@/lib/supabase/all-rows";
 
 const COLUMNS =
   "id, item_name, amount, category, type, date, emoji, created_at";
@@ -25,11 +26,15 @@ export async function GET() {
 
     // "*" so the optional `source` column comes through once the auto-log
     // migration has run, without breaking before it has.
-    const { data, error } = await supabase
-      .from("expenses")
-      .select("*")
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false });
+    const { data, error } = await allRows((from, to) =>
+      supabase
+        .from("expenses")
+        .select("*", { count: "exact" })
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+    );
 
     if (error) {
       console.error(error);
